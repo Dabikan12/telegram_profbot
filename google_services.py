@@ -1,4 +1,5 @@
-import os.path
+import os
+import base64
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -7,27 +8,56 @@ from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 from config import GDRIVE_FOLDER_ID, GOOGLE_SHEET_ID
 
-# --- ПОЧАТОК ЗМІН: Додаємо права для роботи з Google Sheets ---
 SCOPES = ["https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/spreadsheets"]
 
 
-# --- КІНЕЦЬ ЗМІН ---
-
 def get_creds():
+    creds_path = "credentials.json"
+    token_path = "token.json"
+
+    # --- ПОЧАТОК ЗМІН: Надійна логіка для деплою ---
+    # Спочатку перевіряємо, чи ми на сервері (чи є змінні середовища)
+    encoded_creds = os.getenv("GOOGLE_CREDENTIALS_BASE64")
+    encoded_token = os.getenv("GOOGLE_TOKEN_BASE64")
+
+    # Якщо ми на сервері, ГАРАНТОВАНО створюємо файли
+    if encoded_creds and encoded_token:
+        print("Знайдено змінні середовища, створюю файли credentials.json та token.json...")
+        with open(creds_path, "wb") as f:
+            f.write(base64.b64decode(encoded_creds))
+        with open(token_path, "wb") as f:
+            f.write(base64.b64decode(encoded_token))
+        print("Файли успішно створено.")
+
+    # Тепер, коли файли точно існують (або локально, або створені на сервері),
+    # ми можемо безпечно з ними працювати.
     creds = None
-    if os.path.exists("token.json"):
-        creds = Credentials.from_authorized_user_file("token.json", SCOPES)
-    if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-        else:
-            flow = InstalledAppFlow.from_client_secrets_file("credentials.json", SCOPES)
-            creds = flow.run_local_server(port=0)
-        with open("token.json", "w") as token:
+
+    # Перевіряємо, чи існує token.json
+    if not os.path.exists(token_path):
+        # Цей блок спрацює тільки локально, при першому запуску
+        print("Файл token.json не знайдено, запускаю процес авторизації...")
+        flow = InstalledAppFlow.from_client_secrets_file(creds_path, SCOPES)
+        creds = flow.run_local_server(port=0)
+        with open(token_path, "w") as token:
             token.write(creds.to_json())
+    else:
+        # Цей блок буде працювати і локально (при повторних запусках), і на сервері
+        creds = Credentials.from_authorized_user_file(token_path, SCOPES)
+
+    # Перевіряємо, чи токен ще дійсний, і оновлюємо, якщо потрібно
+    if creds and creds.expired and creds.refresh_token:
+        print("Токен застарів, оновлюю його...")
+        creds.refresh(Request())
+        with open(token_path, "w") as token:
+            token.write(creds.to_json())
+            print("Токен успішно оновлено.")
+
     return creds
+    # --- КІНЕЦЬ ЗМІН ---
 
 
+# ... решта файлу залишається без змін ...
 def upload_petition_to_drive(file_path: str) -> str:
     try:
         creds = get_creds()
@@ -46,12 +76,10 @@ def append_row_to_google_sheet(data_row: list):
     if not GOOGLE_SHEET_ID:
         print("Помилка: ID Google Таблиці не вказано у .env файлі.")
         return
-
     try:
         creds = get_creds()
         service = build("sheets", "v4", credentials=creds)
         body = {'values': [data_row]}
-
         service.spreadsheets().values().append(
             spreadsheetId=GOOGLE_SHEET_ID,
             range="A1",
