@@ -1,7 +1,8 @@
-import asyncio
 import logging
 import os
-from aiohttp import web
+import asyncio
+from threading import Thread
+from flask import Flask
 from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.memory import MemoryStorage
 
@@ -10,43 +11,45 @@ from bot_handlers import register_handlers
 
 logging.basicConfig(level=logging.INFO)
 
+# --- Flask App ---
+app = Flask(__name__)
 
-async def web_health_check(request):
-    return web.Response(text="Альоу! Бот працює, все чітко. 🤙")
+@app.route("/")
+def health_check():
+    return "Альоу! Бот працює, все чітко. 🤙"
 
-
-async def main():
-    app = web.Application()
-    app.router.add_get('/', web_health_check)
-
-    bot = Bot(token=BOT_TOKEN)
-    storage = MemoryStorage()
-    dp = Dispatcher(storage=storage)
-
-    register_handlers(dp)
-
-    async def start_bot_polling(app_instance):
-        await dp.start_polling(bot)
-
-    app.on_startup.append(start_bot_polling)
-
-    port = int(os.environ.get('PORT', 8080))
-
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, '0.0.0.0', port)
-    await site.start()
-
-    logging.info(f"Сервер запущено на порті {port}. Бот починає роботу.")
-
-    await asyncio.Event().wait()
+@app.route("/ping")
+def ping():
+    return "pong ✅"
 
 
-if __name__ == '__main__':
+# --- Aiogram setup ---
+bot = Bot(token=BOT_TOKEN)
+storage = MemoryStorage()
+dp = Dispatcher(storage=storage)
+
+register_handlers(dp)
+
+
+async def start_bot():
+    """Асинхронний запуск бота"""
+    logging.info("▶ Запуск бота...")
+    await dp.start_polling(bot)
+
+
+def run_aiogram():
+    """Запуск aiogram у окремому потоці"""
+    asyncio.run(start_bot())
+
+
+if __name__ == "__main__":
     if not BOT_TOKEN:
-        logging.critical("Не знайдено токен бота. Перевір змінні середовища.")
+        logging.critical("❌ Не знайдено токен бота. Перевір змінні середовища.")
     else:
-        try:
-            asyncio.run(main())
-        except (KeyboardInterrupt, SystemExit):
-            logging.info("Бот зупинений.")
+        # запускаємо бота у фоні
+        Thread(target=run_aiogram, daemon=True).start()
+
+        # запускаємо Flask сервер
+        port = int(os.environ.get("PORT", 5000))
+        logging.info(f"✅ Flask сервер запущено на порті {port}.")
+        app.run(host="0.0.0.0", port=port)
