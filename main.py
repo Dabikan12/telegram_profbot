@@ -3,6 +3,7 @@ import logging
 import os
 from threading import Thread
 from flask import Flask
+from gunicorn.app.base import BaseApplication
 from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.memory import MemoryStorage
 
@@ -12,7 +13,9 @@ from bot_handlers import register_handlers
 # Налаштування логування
 logging.basicConfig(level=logging.INFO)
 
-# Створюємо Flask-додаток, який знайде Gunicorn
+# --- ПОЧАТОК ЛОГІКИ GUNICORN ---
+
+# Створюємо Flask-додаток
 app = Flask(__name__)
 
 
@@ -21,16 +24,50 @@ def hello_world():
     return 'Альоу! Бот працює, все чітко. 🤙'
 
 
-async def main_bot_task():
-    """Основна асинхронна задача для запуску бота."""
+# Створюємо власний клас для запуску Gunicorn
+class StandaloneApplication(BaseApplication):
+    def __init__(self, app, options=None):
+        self.options = options or {}
+        self.application = app
+        super().__init__()
+
+    def load_config(self):
+        config = {key: value for key, value in self.options.items()
+                  if key in self.cfg.settings and value is not None}
+        for key, value in config.items():
+            self.cfg.set(key.lower(), value)
+
+    def load(self):
+        return self.application
+
+
+def run_gunicorn():
+    # Render надає порт через змінну середовища PORT
+    port = os.environ.get('PORT', '10000')
+    options = {
+        'bind': f'0.0.0.0:{port}',
+        'workers': 1,
+    }
+    StandaloneApplication(app, options).run()
+
+
+# --- КІНЕЦЬ ЛОГІКИ GUNICORN ---
+
+async def main():
+    """Основна функція для запуску бота в головному потоці."""
     if not BOT_TOKEN:
         logging.critical("Не знайдено токен бота. Перевір змінні середовища.")
         return
 
+    # Запускаємо Gunicorn у фоновому потоці
+    gunicorn_thread = Thread(target=run_gunicorn)
+    gunicorn_thread.daemon = True
+    gunicorn_thread.start()
+    logging.info("Веб-сервер Gunicorn запущено у фоновому потоці.")
+
     bot = Bot(token=BOT_TOKEN)
     storage = MemoryStorage()
     dp = Dispatcher(storage=storage)
-
     register_handlers(dp)
 
     logging.info("Бот починає роботу в режимі polling...")
@@ -40,25 +77,8 @@ async def main_bot_task():
         await bot.session.close()
 
 
-def run_bot():
-    """Функція, яка запускає асинхронний цикл в окремому потоці."""
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    loop.run_until_complete(main_bot_task())
-
-
-# --- ГОЛОВНА ЗМІНА: ЗАПУСКАЄМО БОТА ОДРАЗУ ---
-# Цей код виконається, як тільки Gunicorn імпортує цей файл.
-logging.info("Створюю та запускаю потік для бота...")
-bot_thread = Thread(target=run_bot)
-bot_thread.daemon = True  # Робимо потік демоном, щоб він завершувався разом з основним процесом
-bot_thread.start()
-logging.info("Потік для бота успішно запущено.")
-# --- КІНЕЦЬ ЗМІНИ ---
-
-# Цей блок тепер потрібен ЛИШЕ для локального тестування командою 'python main.py'
-# Gunicorn його ігнорує.
 if __name__ == '__main__':
-    logging.info("Запускаю Flask-сервер для локального тестування...")
-    port = int(os.environ.get('PORT', 5000))
-    app.run(host='0.0.0.0', port=port)
+    try:
+        asyncio.run(main())
+    except (KeyboardInterrupt, SystemExit):
+        logging.info("Бот зупинений.")
