@@ -18,19 +18,14 @@ def process_responsible_persons(persons: list) -> str:
 
     formatted_persons = []
     for person_data in persons:
-        # --- ПОЧАТОК ЗМІН: НАДІЙНА ОБРОБКА ДАНИХ ---
         person_str = ""
-        # Перевіряємо, чи є елемент списку рядком (ідеальний випадок)
         if isinstance(person_data, str):
             person_str = person_data
-        # Якщо AI повернув словник, намагаємося його "зібрати" в рядок
         elif isinstance(person_data, dict):
-            # Збираємо всі значення зі словника в один рядок
             person_str = " - ".join(filter(None, [str(v) for v in person_data.values()]))
 
         if not person_str:
             continue
-        # --- КІНЕЦЬ ЗМІН ---
 
         sanitized_str = re.sub(r'[|-]+', ' ', person_str)
         clean_str = ' '.join(sanitized_str.split())

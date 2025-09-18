@@ -115,14 +115,12 @@ async def process_details_handler(message: Message, state: FSMContext):
                 disable_web_page_preview=True
             )
 
-            # --- ПОЧАТОК ЗМІН: Оновлюємо порядок даних для запису ---
             data_to_log = [
                 structured_data.get("institute", "N/A"),
                 user_choice_text,
                 structured_data.get("auditorium_number", "N/A"),
                 drive_link
             ]
-            # --- КІНЕЦЬ ЗМІН ---
             append_row_to_google_sheet(data_to_log)
 
         else:

@@ -15,12 +15,9 @@ def get_creds():
     creds_path = "credentials.json"
     token_path = "token.json"
 
-    # --- ПОЧАТОК ЗМІН: Надійна логіка для деплою ---
-    # Спочатку перевіряємо, чи ми на сервері (чи є змінні середовища)
     encoded_creds = os.getenv("GOOGLE_CREDENTIALS_BASE64")
     encoded_token = os.getenv("GOOGLE_TOKEN_BASE64")
 
-    # Якщо ми на сервері, ГАРАНТОВАНО створюємо файли
     if encoded_creds and encoded_token:
         print("Знайдено змінні середовища, створюю файли credentials.json та token.json...")
         with open(creds_path, "wb") as f:
@@ -29,11 +26,8 @@ def get_creds():
             f.write(base64.b64decode(encoded_token))
         print("Файли успішно створено.")
 
-    # Тепер, коли файли точно існують (або локально, або створені на сервері),
-    # ми можемо безпечно з ними працювати.
     creds = None
 
-    # Перевіряємо, чи існує token.json
     if not os.path.exists(token_path):
         # Цей блок спрацює тільки локально, при першому запуску
         print("Файл token.json не знайдено, запускаю процес авторизації...")
@@ -42,10 +36,8 @@ def get_creds():
         with open(token_path, "w") as token:
             token.write(creds.to_json())
     else:
-        # Цей блок буде працювати і локально (при повторних запусках), і на сервері
         creds = Credentials.from_authorized_user_file(token_path, SCOPES)
 
-    # Перевіряємо, чи токен ще дійсний, і оновлюємо, якщо потрібно
     if creds and creds.expired and creds.refresh_token:
         print("Токен застарів, оновлюю його...")
         creds.refresh(Request())
@@ -54,10 +46,8 @@ def get_creds():
             print("Токен успішно оновлено.")
 
     return creds
-    # --- КІНЕЦЬ ЗМІН ---
 
 
-# ... решта файлу залишається без змін ...
 def upload_petition_to_drive(file_path: str) -> str:
     try:
         creds = get_creds()
